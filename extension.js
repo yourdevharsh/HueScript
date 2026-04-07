@@ -59,6 +59,8 @@ function activate(context) {
 
         const hints = [];
 
+        const typeHistory = {};
+
         function visit(node) {
           if (ts.isVariableDeclaration(node) && node.name) {
             const type = checker.getTypeAtLocation(node);
@@ -67,6 +69,14 @@ function activate(context) {
             // console.log("Type found:", node.name.getText(), typeStr);
 
             const pos = document.positionAt(node.name.getEnd());
+
+            const varName = node.name.getText();
+
+            if (!typeHistory[varName]) {
+              typeHistory[varName] = [];
+            }
+
+            typeHistory[varName] = [{ type: typeStr, position: pos }];
 
             hints.push(
               new vscode.InlayHint(
@@ -80,14 +90,14 @@ function activate(context) {
 
             if (signature) {
               const returnType = checker.getReturnTypeOfSignature(signature);
-              const typestr = checker.typeToString(returnType);
+              const typeStr = checker.typeToString(returnType);
 
               const pos = document.positionAt(node.name.getEnd());
 
               hints.push(
                 new vscode.InlayHint(
                   pos,
-                  `: ${typestr}`,
+                  `: ${typeStr}`,
                   vscode.InlayHintKind.Type,
                 ),
               );
@@ -95,18 +105,31 @@ function activate(context) {
           } else if (ts.isBinaryExpression(node)) {
             if (node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
               if (ts.isIdentifier(node.left)) {
+                const varName = node.left.getText();
+
                 const type = checker.getTypeAtLocation(node.right);
                 const typeStr = getReadableType(type, checker);
 
                 const pos = document.positionAt(node.left.getEnd());
 
-                hints.push(
-                  new vscode.InlayHint(
-                    pos,
-                    `: ${typeStr}`,
-                    vscode.InlayHintKind.Type,
-                  ),
-                );
+                if (!typeHistory[varName]) {
+                  typeHistory[varName] = [];
+                }
+
+                const history = typeHistory[varName];
+                const prev = history[history.length - 1];
+
+                if (prev && prev.type !== typeStr) {
+                  hints.push(
+                    new vscode.InlayHint(
+                      pos,
+                      `⚠️ ${prev.type} → ${typeStr}`,
+                      vscode.InlayHintKind.Parameter,
+                    ),
+                  );
+                }
+
+                history.push({ type: typeStr, position: pos });
               }
             }
           }
